@@ -6,9 +6,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { KNOWLEDGE_DIR, REFERENCES_FILE } from '../paths.js';
-import { listCards } from '../knowledge-cards.js';
-import { appendReference, readReferences } from '../references.js';
+import { listCards, tagsOf } from '../knowledge-cards.js';
+import { appendReference, countByCard } from '../references.js';
 import { TYPE_MARK } from '../knowledge-index.js';
+import { searchHits } from '../knowledge-search.js';
 
 const DEFAULT_LIMIT = 10; // --limit 缺省值
 const SUMMARY_MAX = 100;  // 摘要行最大字符数
@@ -28,27 +29,6 @@ function parseLimit(args) {
     return DEFAULT_LIMIT;
   }
   return n;
-}
-
-/** 卡片 tags 归一为数组（标量/缺省容错，与 buildIndexLine 同规则） */
-function tagsOf(front) {
-  if (Array.isArray(front.tags)) return front.tags.map(String);
-  if (front.tags !== undefined && front.tags !== '') return [String(front.tags)];
-  return [];
-}
-
-/**
- * 单 token 对一张卡的命中得分：tags 全等（不分大小写）×3 ＞ 标题子串 ×2 ＞ 正文子串 ×1。
- * @param {{ front: Record<string, unknown>, body: string }} card
- * @param {string} token
- * @returns {number}
- */
-export function tokenScore(card, token) {
-  const t = token.toLowerCase();
-  if (tagsOf(card.front).some((tag) => tag.toLowerCase() === t)) return 3;
-  if (String(card.front.title ?? '').toLowerCase().includes(t)) return 2;
-  if (String(card.body ?? '').toLowerCase().includes(t)) return 1;
-  return 0;
 }
 
 /** 摘要：正文压成单行，截 ≤100 字符 */
@@ -87,17 +67,8 @@ export function recallCommand(args) {
     const all = listCards(KNOWLEDGE_DIR, { excludeHidden: true })
       .filter((c) => c.front.status === 'confirmed'); // draft/retired 不参与
     // 引用次数（references.jsonl 全类型计数），同分排序用
-    const refCount = new Map();
-    for (const rec of readReferences(REFERENCES_FILE)) {
-      refCount.set(rec.cardId, (refCount.get(rec.cardId) || 0) + 1);
-    }
-    const hits = all
-      .map((c) => ({ card: c, score: Math.max(0, ...tokens.map((tk) => tokenScore(c, tk))) }))
-      .filter((h) => h.score > 0)
-      .sort((a, b) =>
-        b.score - a.score
-        || (refCount.get(b.card.id) || 0) - (refCount.get(a.card.id) || 0)
-        || String(b.card.front.updated ?? '').localeCompare(String(a.card.front.updated ?? '')));
+    const refCount = countByCard(REFERENCES_FILE);
+    const hits = searchHits(all, tokens, refCount);
     const top = hits.slice(0, limit);
     // 每次命中写 references（FR-11）：展示出的每条命中记一条 recall 事件
     for (const h of top) {

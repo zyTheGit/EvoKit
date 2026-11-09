@@ -9,10 +9,10 @@ import {
   KNOWLEDGE_INDEX_FILE,
   REFERENCES_FILE,
 } from '../../paths.js';
-import { listCards, readCardById } from '../../knowledge-cards.js';
+import { listCards, readCardById, tagsOf } from '../../knowledge-cards.js';
 import { readIndex } from '../../knowledge-index.js';
-import { readReferences } from '../../references.js';
-import { tokenScore } from '../../commands/recall.js';
+import { countByCard } from '../../references.js';
+import { searchHits } from '../../knowledge-search.js';
 import { hasGitRepo, logAll } from '../git.js';
 import { httpError } from '../respond.js';
 import { syncSummary } from './sync.js';
@@ -24,13 +24,6 @@ const ZONE_DIRS = { pending: PENDING_DIR, archive: ARCHIVE_DIR, rejected: REJECT
 
 /** 分区中文标签（与 CLI 术语对齐） */
 const ZONE_LABELS = { knowledge: '已入库', pending: '待审草稿', archive: '已归档', rejected: '已拒绝' };
-
-/** 卡片 tags 归一为数组（标量/缺省容错，与 recall.js tagsOf 同规则） */
-function tagsOf(front) {
-  if (Array.isArray(front.tags)) return front.tags.map(String);
-  if (front.tags !== undefined && front.tags !== '') return [String(front.tags)];
-  return [];
-}
 
 /** 摘要：正文压成单行，截 ≤120 字符 */
 function summaryOf(body) {
@@ -109,7 +102,7 @@ export function cardDetail(id) {
   if (!id || /[\\/]/.test(id) || id.includes('..')) throw httpError(404, `卡片不存在：${id ?? ''}`);
   const hit = findCardEverywhere(id);
   if (!hit) throw httpError(404, `卡片不存在：${id}（已入库/待审/归档/拒绝四区均无此 id）`);
-  const recallHits = readReferences(REFERENCES_FILE).filter((r) => r.cardId === id).length;
+  const recallHits = countByCard(REFERENCES_FILE).get(id) || 0;
   return {
     id,
     file: hit.card.file,
@@ -130,17 +123,7 @@ export function searchCards(rawQuery) {
   if (query === '') throw httpError(400, '缺少检索词 q，例如 /api/search?q=软链接');
   const tokens = query.split(/\s+/).filter(Boolean);
   const all = confirmedCards();
-  const refCount = new Map();
-  for (const rec of readReferences(REFERENCES_FILE)) {
-    refCount.set(rec.cardId, (refCount.get(rec.cardId) || 0) + 1);
-  }
-  const hits = all
-    .map((card) => ({ card, score: Math.max(0, ...tokens.map((tk) => tokenScore(card, tk))) }))
-    .filter((h) => h.score > 0)
-    .sort((a, b) =>
-      b.score - a.score
-      || (refCount.get(b.card.id) || 0) - (refCount.get(a.card.id) || 0)
-      || String(b.card.front.updated ?? '').localeCompare(String(a.card.front.updated ?? '')));
+  const hits = searchHits(all, tokens, countByCard(REFERENCES_FILE));
   return hits.map((h) => ({
     id: h.card.id,
     title: String(h.card.front.title ?? ''),
