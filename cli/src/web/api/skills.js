@@ -4,7 +4,9 @@
 //   每条目状态：linked=链接且健康 / linked-external=链接指向源库之外 / broken=断链 /
 //              current=真实目录副本且与源一致 / updatable=副本落后于源（可更新） /
 //              conflict=副本内有比源新的文件（本地改动，更新会覆盖 → 跳过） /
-//              extra=工具目录有而源库无 / missing=源库有而该工具目录无
+//              extra=工具目录有而源库无 / missing=源库有而该工具目录无 /
+//              absent=源库无且该工具目录也无（链接/副本都不存在，无需分发） /
+//              unknown=该工具目录有同名项但无法判定形态（普通文件等）
 // 更新语义：只对 updatable 的真实目录副本按文件覆盖（源较新的文件才写，绝不删副本里的多余文件，
 //           绝不动链接与真实目录之外的东西）；conflict / broken 只报告不自动处理。
 
@@ -142,10 +144,10 @@ export function skillsSync() {
     // 条目类型不按 dirent 判定（Windows junction 在 readdir 里未必报目录），交给 classifyEntry
     const entries = readdirSync(tool.abs, { withFileTypes: true }).filter((e) => !e.name.startsWith('.'));
     for (const ent of entries) {
-      const row = ensureRow(ent.name);
       const expectedSource = join(AGENTS_SKILLS_DIR, ent.name);
       const cls = classifyEntry(join(tool.abs, ent.name), expectedSource);
-      if (!cls) continue; // 普通文件（如 README.md）不参与矩阵
+      if (!cls) continue; // 普通文件（如 README.md）不参与矩阵，也不建行
+      const row = ensureRow(ent.name);
       if (cls.kind === 'link') {
         if (!cls.healthy) row[tool.dir] = 'broken';
         else row[tool.dir] = cls.external ? 'linked-external' : 'linked';
@@ -155,10 +157,17 @@ export function skillsSync() {
       const d = diffTrees(expectedSource, join(tool.abs, ent.name));
       row[tool.dir] = d.same ? 'current' : (d.newer.length > 0 ? 'conflict' : 'updatable');
     }
-    // 源库有而该工具目录没有的技能（ensureRow 保证纯源库技能也成行）
-    for (const name of sourceMap.keys()) {
-      const row = ensureRow(name);
-      if (row[tool.dir] === undefined && !existsSync(join(tool.abs, name))) row[tool.dir] = 'missing';
+  }
+
+  // 纯源库技能也要成行（各工具格子在下方统一补齐）
+  for (const name of sourceMap.keys()) ensureRow(name);
+
+  // 补齐未出现的格子：源库有 → 未分发；源库无 → 该工具无此技能；同名项存在但无法分类 → 未知
+  for (const [name, perTool] of stateOf) {
+    for (const tool of tools) {
+      if (perTool[tool.dir] !== undefined) continue;
+      if (existsSync(join(tool.abs, name))) perTool[tool.dir] = 'unknown';
+      else perTool[tool.dir] = sourceMap.has(name) ? 'missing' : 'absent';
     }
   }
 
