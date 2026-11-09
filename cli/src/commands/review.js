@@ -12,7 +12,8 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { AGENTS_SKILLS_DIR, KNOWLEDGE_DIR, KNOWLEDGE_INDEX_FILE, PENDING_DIR, REFERENCES_FILE, REJECTED_DIR, expandPath } from '../paths.js';
 import { listCards, mergeCards, readCardById, validateCard, writeCard } from '../knowledge-cards.js';
-import { readIndex, rebuildIndex, writeIndex } from '../knowledge-index.js';
+import { indexBudget, refreshKnowledgeIndex } from '../knowledge-index.js';
+import { commitKnowledge, commitWarning } from '../knowledge-git.js';
 import { redact } from '../redact.js';
 import { loadEngineConfig } from './harvest.js';
 import { makeSymlink } from '../fs-utils.js';
@@ -130,8 +131,9 @@ export function acceptDraft(id, opts = {}) {
   const writtenId = writeCard(KNOWLEDGE_DIR, { front, body: r.text });
   refreshIndex();
   removePendingFile(id);
-  const committed = gitCommit(`learn: ${front.title}`);
-  return { id: writtenId, committed, redactHits };
+  const commit = commitKnowledge(`learn: ${front.title}`);
+  if (!commit.committed) console.warn(commitWarning(commit));
+  return { id: writtenId, committed: commit.committed, redactHits };
 }
 
 /**
@@ -200,8 +202,9 @@ export function mergeDraft(id, intoId) {
   renameSync(src, dst);
   mergeCards(KNOWLEDGE_DIR, intoId, id);
   refreshIndex();
-  const committed = gitCommit(`learn: merge ${id} into ${intoId}`);
-  return { id, intoId, zone: 'knowledge', committed };
+  const commit = commitKnowledge(`learn: merge ${id} into ${intoId}`);
+  if (!commit.committed) console.warn(commitWarning(commit));
+  return { id, intoId, zone: 'knowledge', committed: commit.committed };
 }
 
 /** F1 双区定位：id 在 .pending/（'pending'）或 knowledge/（'knowledge'）；两区都不在返回 null */
@@ -285,14 +288,14 @@ function audit() {
   for (const line of out.split('\n')) console.log(`  ${line}`);
 }
 
-/** 重建 EvoKit 索引桶；未知 `##` 透传段逐字保留（红线 #1），预算取 knowledge.indexBudget */
+/** 重建 EvoKit 索引桶；预算取 knowledge.indexBudget（实现与 gc 共用 refreshKnowledgeIndex） */
 function refreshIndex() {
   const { knowledge } = loadEngineConfig();
-  const budget = Number(knowledge.indexBudget) > 0 ? Number(knowledge.indexBudget) : 60;
-  const cards = listCards(KNOWLEDGE_DIR, { excludeHidden: true });
-  const { lines } = rebuildIndex(KNOWLEDGE_DIR, cards, budget);
-  const { unknown } = readIndex(KNOWLEDGE_INDEX_FILE);
-  writeIndex(KNOWLEDGE_INDEX_FILE, lines, unknown);
+  refreshKnowledgeIndex({
+    knowledgeDir: KNOWLEDGE_DIR,
+    indexFile: KNOWLEDGE_INDEX_FILE,
+    budget: indexBudget(knowledge),
+  });
 }
 
 /** 删除 .pending 内草稿文件（accept 成功后调用；删除失败仅警告） */
@@ -305,35 +308,6 @@ function removePendingFile(id) {
       console.warn(`⚠ 草稿文件删除失败：${e instanceof Error ? e.message : String(e)}`);
     }
   }
-}
-
-/**
- * 知识库独立 git 提交（spawnSync；不配 remote，ADR 0009 §7）。
- * 非仓库 / add 失败 / 身份缺失 / 其他失败一律仅警告跳过，不失败（卡片已入库）。
- * @returns {boolean} 是否成功提交
- */
-function gitCommit(message) {
-  if (!existsSync(join(KNOWLEDGE_DIR, '.git'))) {
-    console.warn('⚠ 知识根不是 git 仓库（先 evokit knowledge init），跳过版本化提交');
-    return false;
-  }
-  const add = spawnSync('git', ['-C', KNOWLEDGE_DIR, 'add', '-A'], { encoding: 'utf-8' });
-  if (add.error || add.status !== 0) {
-    const msg = ((add.stderr || '') + (add.error ? ` ${add.error.message}` : '')).trim();
-    console.warn(`⚠ git add 失败，跳过提交：${msg ? msg.split('\n')[0] : '未知原因'}`);
-    return false;
-  }
-  const c = spawnSync('git', ['-C', KNOWLEDGE_DIR, 'commit', '-m', message], { encoding: 'utf-8' });
-  if (c.error || c.status !== 0) {
-    const err = ((c.stderr || '') + (c.stdout || '')).trim();
-    if (/ident|user\.name|user\.email|who you are/i.test(err)) {
-      console.warn('⚠ git 身份缺失（user.name/user.email），跳过提交（卡片已入库，可稍后手动 commit）');
-    } else {
-      console.warn(`⚠ git commit 失败，跳过：${err ? err.split('\n')[0] : '未知原因'}`);
-    }
-    return false;
-  }
-  return true;
 }
 
 // ── forge 技能草稿裁决（T-M4.3）：AGENTS_SKILLS_DIR 下含 generation.json 的 trial 技能 ──

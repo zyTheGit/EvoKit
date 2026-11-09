@@ -10,6 +10,17 @@ export const CARD_TYPES = ['fact', 'preference', 'pattern', 'pitfall', 'workflow
 export const CARD_STATUSES = ['draft', 'confirmed', 'retired'];
 
 /**
+ * 卡片 tags 归一为数组（标量/缺省容错）：索引行、检索、web 输出共用同一规则。
+ * @param {Record<string, unknown>} front
+ * @returns {string[]}
+ */
+export function tagsOf(front) {
+  if (Array.isArray(front?.tags)) return front.tags.map(String);
+  if (front?.tags !== undefined && front.tags !== '') return [String(front.tags)];
+  return [];
+}
+
+/**
  * 受限 frontmatter 解析：仅扁平键 + 单层数组；数组支持 `[a, b]` 与逐行 `- x` 两形态。
  * 值不解析类型（全部保留字符串）；未知键原样保留。
  * CRLF / UTF-8 BOM 容忍：内部统一 LF；body 同样规范化为 LF 且去掉末尾单个换行。
