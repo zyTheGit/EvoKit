@@ -48,7 +48,7 @@ const menuGroups = [
         </el-menu>
         <div class="footnote">只读浏览 · 命令白名单执行<br />本机 127.0.0.1</div>
       </el-aside>
-      <el-container>
+      <el-container class="body">
         <el-header class="header">
           <span class="page-title">{{ route.meta?.title ?? '' }}</span>
           <span class="page-sub">裁决等写操作走「命令执行」页或 evokit CLI</span>
@@ -61,8 +61,15 @@ const menuGroups = [
   </el-config-provider>
 </template>
 
+<style>
+/* 外壳严格占满视口，只有内容区（.main）滚动：body 默认 margin 与 100vh 叠加会多出外层滚动条 */
+html, body, #app { height: 100%; margin: 0; overflow: hidden; }
+</style>
+
 <style scoped>
-.layout { height: 100vh; background: var(--el-bg-color); }
+.layout { height: 100%; background: var(--el-bg-color); }
+/* flex 子项默认 min-height:auto 会被内容撑高，进而把外壳顶出视口；显式归零让 .main 内部滚动 */
+.body { min-height: 0; overflow: hidden; }
 .aside { display: flex; flex-direction: column; border-right: 1px solid var(--el-border-color-light); background: var(--el-bg-color); }
 .brand {
   font-weight: 700;
@@ -74,7 +81,7 @@ const menuGroups = [
   color: transparent;
   letter-spacing: 0.5px;
 }
-.menu { border-right: none; flex: 1; }
+.menu { border-right: none; flex: 1; overflow-y: auto; min-height: 0; }
 .menu :deep(.el-menu-item) { border-radius: 6px; margin: 2px 8px; height: 40px; }
 .menu :deep(.el-menu-item.is-active) { background: var(--el-color-primary-light-9); }
 .menu :deep(.el-menu-item-group__title) { font-size: 12px; color: var(--el-text-color-secondary); padding: 10px 16px 4px; }

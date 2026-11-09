@@ -20,6 +20,7 @@ const STATE_LABEL = {
   conflict: '本地改动',
   extra: '仅副本',
   missing: '未分发',
+  absent: '无',
   unknown: '未知',
 };
 const STATE_TYPE = {
@@ -31,6 +32,7 @@ const STATE_TYPE = {
   conflict: 'danger',
   extra: 'info',
   missing: 'info',
+  absent: 'info',
   unknown: 'info',
 };
 
