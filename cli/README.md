@@ -432,9 +432,11 @@ cli/
     ├── remote.js       # 远程源拉取（内置 fetch + HTTP CONNECT 代理，本地缓存）
     ├── agents-cli.js   # agents CLI 探测与调用（inventory/distill/forge 委托 agent 用）
     ├── entry-content.js    # 入口托管块内容组装（同文件多 text 资源合并为单块）
-    ├── knowledge-cards.js  # 知识卡片读写器（受限 frontmatter、id、校验、生命周期）
-    ├── knowledge-index.js  # 索引读写器（唯一可重建桶 + 透传段逐字保留、预算滚动）
-    ├── references.js       # references.jsonl 引用计数追加器（只追加、损坏行跳过）
+    ├── knowledge-cards.js  # 知识卡片读写器（受限 frontmatter、id、校验、tagsOf、生命周期）
+    ├── knowledge-index.js  # 索引读写器（唯一可重建桶 + 透传段逐字保留、预算滚动、refreshKnowledgeIndex）
+    ├── knowledge-git.js    # 知识库独立 git 提交（非仓库/无身份仅警告跳过）
+    ├── knowledge-search.js # 卡片评分检索（tags×3＞标题×2＞正文×1，同分按引用数与 updated）
+    ├── references.js       # references.jsonl 引用计数追加器（只追加、损坏行跳过、countByCard）
     ├── state.js        # 收割水位线 state.json（增量判定）
     ├── redact.js       # 脱敏引擎（默认 7 类规则 + 用户扩充）
     ├── distill.js      # 提纯引擎（分批 + 阶段A抽卡 + 阶段B裁决，orphan 容错落盘）
@@ -477,9 +479,11 @@ cli/
 | `remote.js` | `fetchRemote`、`isRemote`、`resolveProxy`（远程源拉取 + 代理 + 本地缓存） |
 | `agents-cli.js` | `detectAgentClis`、`runAgentCli`（agents CLI 探测 + fnm 路径解析 + 非交互调用） |
 | `entry-content.js` | `collectPartsForTarget`、`joinParts`（入口托管块内容组装；knowledge-index 隐式内置注入） |
-| `knowledge-cards.js` | 卡片受限 frontmatter 解析/序列化、id 生成、校验、CRUD 与生命周期（ADR 0009） |
-| `knowledge-index.js` | `readIndex`、`rebuildIndex`、`writeIndex`（唯一可重建桶 + 透传段、旧 header 别名、预算滚动） |
-| `references.js` | `references.jsonl` 只追加写入与读取（损坏行跳过；recall/forge/体检共用） |
+| `knowledge-cards.js` | 卡片受限 frontmatter 解析/序列化、id 生成、校验、CRUD 与生命周期、`tagsOf`（tags 归一，索引/检索/输出共用，ADR 0009） |
+| `knowledge-index.js` | `readIndex`、`rebuildIndex`、`writeIndex`、`refreshKnowledgeIndex`、`indexBudget`（唯一可重建桶 + 透传段、旧 header 别名、预算滚动；accept/merge/gc 共用写后收尾） |
+| `knowledge-git.js` | `commitKnowledge`、`commitWarning`（`git add -A` + commit；非仓库 / 无身份 / 失败一律仅警告跳过，ADR 0009 §7） |
+| `knowledge-search.js` | `tokenScore`、`searchHits`（评分检索纯函数：tags×3＞标题×2＞正文×1，同分 score→引用数→updated；写不写 references 由调用方决定） |
+| `references.js` | `references.jsonl` 只追加写入与读取、`countByCard`（损坏行跳过；recall/forge/体检共用） |
 | `state.js` | `loadState`、`pickChangedFiles`、`saveState`、`updateSource`（收割水位线与文件指纹） |
 | `redact.js` | `redact`、`DEFAULT_REDACT_RULES`（收割时脱敏，默认 7 类规则 + 用户扩充） |
 | `distill.js` | `runDistill`（分批器 + 阶段A/B 委托执行 + 解析三段容错，orphan 落盘） |

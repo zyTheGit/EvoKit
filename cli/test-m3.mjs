@@ -92,9 +92,7 @@ for (let i = 1; i <= 3; i++) {
 }
 appendFileSync(idxFile, '\n## 随手记\n\n手写透传内容\n', 'utf-8'); // 模拟用户手写透传段
 {
-  const { lines } = index.rebuildIndex(kDir, cards.listCards(kDir, { excludeHidden: true }), 60);
-  const { unknown } = index.readIndex(idxFile);
-  index.writeIndex(idxFile, lines, unknown); // 与 review.refreshIndex 同法重建
+  index.refreshKnowledgeIndex({ knowledgeDir: kDir, indexFile: idxFile, budget: 60 }); // 与 review/gc 共用同一收尾
 }
 assert(runCli(['sync'], syncHome).code === 0, 'evokit sync（全局）退出码 0');
 const resSync = runCli(['sync', '--resource', 'knowledge-index'], syncHome);

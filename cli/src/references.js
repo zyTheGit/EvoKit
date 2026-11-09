@@ -47,6 +47,19 @@ export function readReferences(file) {
 }
 
 /**
+ * cardId → 引用次数（同分排序用；一次读文件）。
+ * @param {string} file
+ * @returns {Map<string, number>}
+ */
+export function countByCard(file) {
+  const map = new Map();
+  for (const rec of readReferences(file)) {
+    map.set(rec.cardId, (map.get(rec.cardId) || 0) + 1);
+  }
+  return map;
+}
+
+/**
  * cardId → 最近引用时间（ISO 字符串字典序即时间序，同 UTC 格式）。
  * @param {string} file
  * @returns {Map<string, string>}
