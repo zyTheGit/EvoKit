@@ -11,7 +11,8 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, write
 import { join } from 'node:path';
 import { ARCHIVE_DIR, KNOWLEDGE_DIR, KNOWLEDGE_INDEX_FILE, PENDING_DIR, REJECTED_DIR } from '../paths.js';
 import { listCards } from '../knowledge-cards.js';
-import { readIndex, rebuildIndex, writeIndex } from '../knowledge-index.js';
+import { writeIndex, indexBudget, refreshKnowledgeIndex } from '../knowledge-index.js';
+import { commitKnowledge, commitWarning } from '../knowledge-git.js';
 import { loadEngineConfig } from './harvest.js';
 
 /** 解析 `--flag <value>`；缺失返回 null */
@@ -213,7 +214,8 @@ function knowledgeGc(args) {
       }
     }
     refreshIndexAfterGc();
-    gitCommitGc(`gc: archive ${archived} cards`);
+    const commit = commitKnowledge(`gc: archive ${archived} cards`);
+    if (!commit.committed) console.warn(commitWarning(commit));
   }
 
   // 5. 汇总（剩余 confirmed 以当前 knowledge/ 实况为准；归档计数含草稿区 retired 卡）
@@ -223,42 +225,13 @@ function knowledgeGc(args) {
   console.log(`\n📊 gc 汇总${dryRun ? '（dry-run，未改动任何文件）' : ''}：归档 ${dryRun ? totalArchive : archived} 张 · 清理 .rejected ${dryRun ? toClean.length : cleaned} 个 · 剩余 confirmed ${confirmedLeft} 张`);
 }
 
-/** gc 后重建 EvoKit 索引桶；未知 `##` 透传段逐字保留（红线 #1），预算取 knowledge.indexBudget */
+/** gc 后重建 EvoKit 索引桶；预算取 knowledge.indexBudget（实现与 review 共用 refreshKnowledgeIndex） */
 function refreshIndexAfterGc() {
   const { knowledge } = loadEngineConfig();
-  const budget = Number(knowledge.indexBudget) > 0 ? Number(knowledge.indexBudget) : 60;
-  const cards = listCards(KNOWLEDGE_DIR, { excludeHidden: true });
-  const { lines } = rebuildIndex(KNOWLEDGE_DIR, cards, budget);
-  const { unknown } = readIndex(KNOWLEDGE_INDEX_FILE);
-  writeIndex(KNOWLEDGE_INDEX_FILE, lines, unknown);
+  refreshKnowledgeIndex({
+    knowledgeDir: KNOWLEDGE_DIR,
+    indexFile: KNOWLEDGE_INDEX_FILE,
+    budget: indexBudget(knowledge),
+  });
 }
 
-/**
- * gc 的知识库独立 git 提交（spawnSync；不配 remote，ADR 0009 §7）。
- * 非仓库 / add 失败 / 身份缺失 / 其他失败一律仅警告跳过，不影响归档结果（卡片已安全移入 .archive/）。
- * @param {string} message 提交信息（如 `gc: archive 2 cards`）
- * @returns {boolean} 是否成功提交
- */
-function gitCommitGc(message) {
-  if (!existsSync(join(KNOWLEDGE_DIR, '.git'))) {
-    console.warn('⚠ 知识根不是 git 仓库（先 evokit knowledge init），跳过版本化提交');
-    return false;
-  }
-  const add = spawnSync('git', ['-C', KNOWLEDGE_DIR, 'add', '-A'], { encoding: 'utf-8' });
-  if (add.error || add.status !== 0) {
-    const msg = ((add.stderr || '') + (add.error ? ` ${add.error.message}` : '')).trim();
-    console.warn(`⚠ git add 失败，跳过提交：${msg ? msg.split('\n')[0] : '未知原因'}`);
-    return false;
-  }
-  const c = spawnSync('git', ['-C', KNOWLEDGE_DIR, 'commit', '-m', message], { encoding: 'utf-8' });
-  if (c.error || c.status !== 0) {
-    const err = ((c.stderr || '') + (c.stdout || '')).trim();
-    if (/ident|user\.name|user\.email|who you are/i.test(err)) {
-      console.warn('⚠ git 身份缺失（user.name/user.email），跳过提交（归档已完成，可稍后手动 commit）');
-    } else {
-      console.warn(`⚠ git commit 失败，跳过：${err ? err.split('\n')[0] : '未知原因'}`);
-    }
-    return false;
-  }
-  return true;
-}

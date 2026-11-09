@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { listCards } from './knowledge-cards.js';
+import { listCards, tagsOf } from './knowledge-cards.js';
 import { lastRefMap, readReferences } from './references.js';
 
 // 桶 header 与旧别名（读侧映射用）
@@ -103,10 +103,8 @@ export function buildIndexLine(card) {
   const { id, front } = card;
   const mark = TYPE_MARK[String(front.type)] ?? '';
   const title = String(front.title ?? '');
-  const tags = Array.isArray(front.tags)
-    ? front.tags
-    : (front.tags !== undefined && front.tags !== '' ? [front.tags] : []);
-  const tagStr = tags.length > 0 ? ' ' + tags.map((t) => `#${String(t)}`).join(' ') : '';
+  const tags = tagsOf(front);
+  const tagStr = tags.length > 0 ? ' ' + tags.map((t) => `#${t}`).join(' ') : '';
   return `- [${id}] ${mark}${title}${tagStr}`;
 }
 
@@ -156,6 +154,28 @@ export function rebuildIndex(knowledgeDir, cards, budget = 60) {
     lines: sorted.filter((c) => !droppedSet.has(c.id)).map(buildIndexLine),
     dropped,
   };
+}
+
+/**
+ * 归一化 knowledge.indexBudget（缺失/非法回落 60）。
+ * @param {Record<string, unknown>} [knowledge] 配置中的 knowledge 段
+ * @returns {number}
+ */
+export function indexBudget(knowledge) {
+  const n = Number(knowledge?.indexBudget);
+  return n > 0 ? n : 60;
+}
+
+/**
+ * 写后重建索引（accept / merge / gc 共用的唯一收尾）：
+ * confirmed 卡 → rebuildIndex → 保留未知 `##` 透传段 → 写盘。
+ * @param {{ knowledgeDir: string, indexFile: string, budget?: number }} opts
+ */
+export function refreshKnowledgeIndex({ knowledgeDir, indexFile, budget = 60 }) {
+  const cards = listCards(knowledgeDir, { excludeHidden: true });
+  const { lines } = rebuildIndex(knowledgeDir, cards, budget);
+  const { unknown } = readIndex(indexFile);
+  writeIndex(indexFile, lines, unknown);
 }
 
 /**
